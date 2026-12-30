@@ -1,0 +1,1128 @@
+diff --git a/AconfigFlags.bp b/AconfigFlags.bp
+index 8826dcccdcecf..430984e304478 100644
+--- a/AconfigFlags.bp
++++ b/AconfigFlags.bp
+@@ -37,6 +37,7 @@ aconfig_declarations_group {
+         "android.app.privatecompute.flags-aconfig-java",
+         "android.app.search.flags-aconfig-java",
+         "android.app.smartspace.flags-aconfig-java",
++        "android.app.startup.flags-aconfig-java",
+         "android.app.supervision.flags-aconfig-java",
+         "android.app.usage.flags-aconfig-java",
+         "android.app.wearable.flags-aconfig-java",
+@@ -1969,6 +1970,21 @@ java_aconfig_library {
+     defaults: ["framework-minus-apex-aconfig-java-defaults"],
+ }
+ 
++// Startup policy
++aconfig_declarations {
++    name: "android.app.startup.flags-aconfig",
++    exportable: true,
++    package: "android.app.startup.flags",
++    container: "system",
++    srcs: ["core/java/android/app/startup/flags.aconfig"],
++}
++
++java_aconfig_library {
++    name: "android.app.startup.flags-aconfig-java",
++    aconfig_declarations: "android.app.startup.flags-aconfig",
++    defaults: ["framework-minus-apex-aconfig-java-defaults"],
++}
++
+ // Supervision
+ aconfig_declarations {
+     name: "android.app.supervision.flags-aconfig",
+diff --git a/core/api/system-current.txt b/core/api/system-current.txt
+index 66db41d0e89f1..49326caae3336 100644
+--- a/core/api/system-current.txt
++++ b/core/api/system-current.txt
+@@ -282,6 +282,7 @@ package android {
+     field public static final String MANAGE_SMARTSPACE = "android.permission.MANAGE_SMARTSPACE";
+     field public static final String MANAGE_SOUND_TRIGGER = "android.permission.MANAGE_SOUND_TRIGGER";
+     field public static final String MANAGE_SPEECH_RECOGNITION = "android.permission.MANAGE_SPEECH_RECOGNITION";
++    field @FlaggedApi("android.app.startup.flags.startup_policy") public static final String MANAGE_STARTUP_POLICY = "android.permission.MANAGE_STARTUP_POLICY";
+     field public static final String MANAGE_SUBSCRIPTION_PLANS = "android.permission.MANAGE_SUBSCRIPTION_PLANS";
+     field public static final String MANAGE_SUBSCRIPTION_USER_ASSOCIATION = "android.permission.MANAGE_SUBSCRIPTION_USER_ASSOCIATION";
+     field @FlaggedApi("android.app.supervision.flags.enable_supervision_manager_policy_apis") public static final String MANAGE_SUPERVISION = "android.permission.MANAGE_SUPERVISION";
+@@ -3427,6 +3428,18 @@ package android.app.smartspace.uitemplatedata {
+ 
+ }
+ 
++package android.app.startup {
++
++  @FlaggedApi("android.app.startup.flags.startup_policy") public class StartupPolicyManager {
++    method @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY) public boolean isBootAllowed(@NonNull String, int);
++    method @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY) public boolean isBootPolicySupported(@NonNull String, int);
++    method @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY) public void resetBootPolicyToDefault(int);
++    method @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY) public void setBootAllowed(@NonNull String, boolean, int);
++    method @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY) public void setBootAllowedBatch(@NonNull java.util.List<String>, boolean, int);
++  }
++
++}
++
+ package android.app.supervision {
+ 
+   @FlaggedApi("android.app.supervision.flags.enable_supervision_manager_policy_apis") public final class PackageUsagePolicy extends android.app.supervision.Policy {
+@@ -4552,6 +4565,7 @@ package android.content {
+     field public static final String SECURE_ELEMENT_SERVICE = "secure_element";
+     field public static final String SHARED_CONNECTIVITY_SERVICE = "shared_connectivity";
+     field public static final String SMARTSPACE_SERVICE = "smartspace";
++    field @FlaggedApi("android.app.startup.flags.startup_policy") public static final String STARTUP_POLICY_SERVICE = "startup_policy";
+     field public static final String STATS_MANAGER = "stats";
+     field @FlaggedApi("android.app.supervision.flags.supervision_manager_apis") public static final String SUPERVISION_SERVICE = "supervision";
+     field public static final String SYSTEM_CONFIG_SERVICE = "system_config";
+diff --git a/core/java/android/app/SystemServiceRegistry.java b/core/java/android/app/SystemServiceRegistry.java
+index cc0e7b5cb7fa7..a8e16834c605f 100644
+--- a/core/java/android/app/SystemServiceRegistry.java
++++ b/core/java/android/app/SystemServiceRegistry.java
+@@ -67,6 +67,7 @@ import android.app.sdksandbox.SdkSandboxManagerFrameworkInitializer;
+ import android.app.search.SearchUiManager;
+ import android.app.slice.SliceManager;
+ import android.app.smartspace.SmartspaceManager;
++import android.app.startup.StartupPolicyManager;
+ import android.app.supervision.ISupervisionManager;
+ import android.app.supervision.SupervisionManager;
+ import android.app.time.TimeManager;
+@@ -1803,6 +1804,13 @@ public final class SystemServiceRegistry {
+                         IBinder b = ServiceManager.getService(Context.APP_HIBERNATION_SERVICE);
+                         return b == null ? null : new AppHibernationManager(ctx);
+                     }});
++        registerService(Context.STARTUP_POLICY_SERVICE, StartupPolicyManager.class,
++                new CachedServiceFetcher<StartupPolicyManager>() {
++                    @Override
++                    public StartupPolicyManager createService(ContextImpl ctx) {
++                        IBinder b = ServiceManager.getService(Context.STARTUP_POLICY_SERVICE);
++                        return b == null ? null : new StartupPolicyManager(ctx);
++                    }});
+ 
+         if (enablePccFrameworkSupport()) {
+             registerService(Context.PCC_SANDBOX_SERVICE, PccSandboxManager.class,
+diff --git a/core/java/android/app/startup/IStartupPolicyManager.aidl b/core/java/android/app/startup/IStartupPolicyManager.aidl
+new file mode 100644
+index 0000000000000..f3a6a7593b55f
+--- /dev/null
++++ b/core/java/android/app/startup/IStartupPolicyManager.aidl
+@@ -0,0 +1,30 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.app.startup;
++
++/**
++ * Binder interface for the startup policy service.
++ *
++ * @hide
++ */
++interface IStartupPolicyManager {
++    boolean isBootAllowed(String packageName, int userId);
++    void setBootAllowed(String packageName, boolean allowed, int userId);
++    void setBootAllowedBatch(in List<String> packageNames, boolean allowed, int userId);
++    void resetBootPolicyToDefault(int userId);
++    boolean isBootPolicySupported(String packageName, int userId);
++}
+diff --git a/core/java/android/app/startup/StartupPolicyManager.java b/core/java/android/app/startup/StartupPolicyManager.java
+new file mode 100644
+index 0000000000000..7ccfdb84abda5
+--- /dev/null
++++ b/core/java/android/app/startup/StartupPolicyManager.java
+@@ -0,0 +1,171 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.app.startup;
++
++import android.annotation.FlaggedApi;
++import android.annotation.NonNull;
++import android.annotation.RequiresPermission;
++import android.annotation.SystemApi;
++import android.annotation.SystemService;
++import android.annotation.UserIdInt;
++import android.app.startup.flags.Flags;
++import android.content.Context;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++
++import java.util.List;
++
++/**
++ * Provides access to the per-user startup policy that controls whether a user application may be
++ * started by boot broadcasts such as {@link android.content.Intent#ACTION_BOOT_COMPLETED} and
++ * {@link android.content.Intent#ACTION_LOCKED_BOOT_COMPLETED}.
++ *
++ * <p>The policy only applies to third-party user applications. System applications and the
++ * device's default core applications (for example the launcher, input methods, dialer, SMS app,
++ * browser and assistant) are not affected.
++ *
++ * <p>User applications are denied by default. An application is only allowed to receive boot
++ * broadcasts after it has been explicitly allowed for the target user.
++ *
++ * @hide
++ */
++@SystemApi
++@SystemService(Context.STARTUP_POLICY_SERVICE)
++@FlaggedApi(Flags.FLAG_STARTUP_POLICY)
++public class StartupPolicyManager {
++    private final IStartupPolicyManager mService;
++
++    /**
++     * Creates a new instance.
++     *
++     * @param context the context used to resolve the user and system service
++     *
++     * @hide
++     */
++    public StartupPolicyManager(@NonNull Context context) {
++        mService = IStartupPolicyManager.Stub.asInterface(
++                ServiceManager.getService(Context.STARTUP_POLICY_SERVICE));
++    }
++
++    /**
++     * Returns whether the package is allowed to receive boot broadcasts for the given user.
++     *
++     * <p>Applications that are not managed by the startup policy (system applications and
++     * default core applications) always return {@code true}.
++     *
++     * @param packageName the package to query
++     * @param userId the user whose policy should be queried
++     * @return {@code true} if the package may receive boot broadcasts
++     *
++     * @hide
++     */
++    @SystemApi
++    @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY)
++    public boolean isBootAllowed(@NonNull String packageName, @UserIdInt int userId) {
++        try {
++            return mService.isBootAllowed(packageName, userId);
++        } catch (RemoteException e) {
++            throw e.rethrowFromSystemServer();
++        }
++    }
++
++    /**
++     * Sets whether the package is allowed to receive boot broadcasts for the given user.
++     *
++     * <p>The package must be a managed user application when {@code allowed} is {@code true}.
++     * Trying to allow an unsupported package will throw an {@link IllegalArgumentException}.
++     * Disallowing an unsupported package is a no-op.
++     *
++     * @param packageName the package to change
++     * @param allowed whether boot broadcasts should be delivered to the package
++     * @param userId the user whose policy should be changed
++     *
++     * @hide
++     */
++    @SystemApi
++    @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY)
++    public void setBootAllowed(@NonNull String packageName, boolean allowed,
++            @UserIdInt int userId) {
++        try {
++            mService.setBootAllowed(packageName, allowed, userId);
++        } catch (RemoteException e) {
++            throw e.rethrowFromSystemServer();
++        }
++    }
++
++    /**
++     * Changes the startup policy for a list of managed packages in one transaction.
++     *
++     * <p>Unsupported packages in the list are ignored.
++     *
++     * @param packageNames the packages to change
++     * @param allowed whether boot broadcasts should be delivered to the packages
++     * @param userId the user whose policy should be changed
++     *
++     * @hide
++     */
++    @SystemApi
++    @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY)
++    public void setBootAllowedBatch(@NonNull List<String> packageNames, boolean allowed,
++            @UserIdInt int userId) {
++        try {
++            mService.setBootAllowedBatch(packageNames, allowed, userId);
++        } catch (RemoteException e) {
++            throw e.rethrowFromSystemServer();
++        }
++    }
++
++    /**
++     * Resets the startup policy for the user to the default, which denies boot broadcasts to every
++     * managed user application.
++     *
++     * @param userId the user whose policy should be reset
++     *
++     * @hide
++     */
++    @SystemApi
++    @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY)
++    public void resetBootPolicyToDefault(@UserIdInt int userId) {
++        try {
++            mService.resetBootPolicyToDefault(userId);
++        } catch (RemoteException e) {
++            throw e.rethrowFromSystemServer();
++        }
++    }
++
++    /**
++     * Returns whether the package is managed by the startup policy for the given user.
++     *
++     * <p>This is {@code false} for system applications, default core applications, instant apps
++     * and packages that are not installed for the user.
++     *
++     * @param packageName the package to query
++     * @param userId the user whose policy should be queried
++     * @return {@code true} if the package can be configured by this API
++     *
++     * @hide
++     */
++    @SystemApi
++    @RequiresPermission(android.Manifest.permission.MANAGE_STARTUP_POLICY)
++    public boolean isBootPolicySupported(@NonNull String packageName, @UserIdInt int userId) {
++        try {
++            return mService.isBootPolicySupported(packageName, userId);
++        } catch (RemoteException e) {
++            throw e.rethrowFromSystemServer();
++        }
++    }
++}
+diff --git a/core/java/android/app/startup/flags.aconfig b/core/java/android/app/startup/flags.aconfig
+new file mode 100644
+index 0000000000000..b320d1036cdaa
+--- /dev/null
++++ b/core/java/android/app/startup/flags.aconfig
+@@ -0,0 +1,10 @@
++package: "android.app.startup.flags"
++container: "system"
++
++flag {
++  name: "startup_policy"
++  is_exported: true
++  namespace: "startup_policy"
++  description: "Flag to enable the boot startup policy APIs and the matching Settings UI"
++  bug: "0"
++}
+diff --git a/core/java/android/content/Context.java b/core/java/android/content/Context.java
+index f0bd86d90e1b3..87bbc0251f2ff 100644
+--- a/core/java/android/content/Context.java
++++ b/core/java/android/content/Context.java
+@@ -5932,6 +5932,22 @@ public abstract class Context {
+     @SystemApi
+     public static final String SMARTSPACE_SERVICE = "smartspace";
+ 
++    /**
++     * Use with {@link #getSystemService(String)} to retrieve a
++     * {@link android.app.startup.StartupPolicyManager} for managing whether user applications can
++     * receive boot broadcasts.
++     *
++     * <p><b>NOTE: </b> this service is optional; callers of
++     * {@code Context.getSystemServiceName(STARTUP_POLICY_SERVICE)} should check for {@code null}.
++     *
++     * @hide
++     * @see #getSystemService(String)
++     * @see android.app.startup.StartupPolicyManager
++     */
++    @SystemApi
++    @FlaggedApi(android.app.startup.flags.Flags.FLAG_STARTUP_POLICY)
++    public static final String STARTUP_POLICY_SERVICE = "startup_policy";
++
+     /**
+      * Used for getting the contextual search service.
+      *
+diff --git a/core/res/Android.bp b/core/res/Android.bp
+index 438c50aef763a..77ff0396e5192 100644
+--- a/core/res/Android.bp
++++ b/core/res/Android.bp
+@@ -162,6 +162,7 @@ android_app {
+         "android.systemserver.flags-aconfig",
+         "android.app.appfunctions.flags-aconfig",
+         "android.app.supervision.flags-aconfig",
++        "android.app.startup.flags-aconfig",
+         "android.app.contentrestriction.flags-aconfig",
+         "android.app.contentsafety-aconfig",
+         "android.app.contextualsearch.flags-aconfig",
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 484c39822c860..83dd37bf8e804 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -9297,6 +9297,13 @@
+     <permission android:name="android.permission.MANAGE_APP_HIBERNATION"
+         android:protectionLevel="signature|installer" />
+ 
++    <!-- @hide @SystemApi Allows an application to manage the boot-time startup policy of user
++         applications.
++         @FlaggedApi(android.app.startup.flags.Flags.FLAG_STARTUP_POLICY) -->
++    <permission android:name="android.permission.MANAGE_STARTUP_POLICY"
++        android:protectionLevel="signature|privileged"
++        android:featureFlag="android.app.startup.flags.startup_policy" />
++
+     <!-- @hide @TestApi Allows apps to reset the state of {@link com.android.server.am.AppErrors}.
+          <p>CTS tests will use UiAutomation.adoptShellPermissionIdentity() to gain access.  -->
+     <permission android:name="android.permission.RESET_APP_ERRORS"
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index a19202ff1683b..5cabd1f588443 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -2584,6 +2584,15 @@
+     <!-- The name of the package that will hold the default retail demo role. -->
+     <string name="config_defaultRetailDemo" translatable="false"></string>
+ 
++    <!-- Packages that are never managed by the startup policy, even if they are third-party
++         applications. Default core applications that are selected through a role (home, dialer,
++         SMS, browser, assistant, emergency) and enabled input methods are excluded automatically.
++         This list is intended for additional device-specific core packages, such as the share
++         sheet. -->
++    <string-array name="config_startupPolicyExcludedPackages" translatable="false">
++        <item>com.android.intentresolver</item>
++    </string-array>
++
+     <!-- The component name of the wear service class that will be started by the system server. -->
+     <string name="config_wearServiceComponent" translatable="false"></string>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index f20a2b6a0e74f..5fccf7051485a 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -2105,6 +2105,7 @@
+   <java-symbol type="array" name="config_minimumBrightnessCurveLux" />
+   <java-symbol type="array" name="config_minimumBrightnessCurveNits" />
+   <java-symbol type="array" name="config_protectedNetworks" />
++  <java-symbol type="array" name="config_startupPolicyExcludedPackages" />
+   <java-symbol type="array" name="config_statusBarIcons" />
+   <java-symbol type="array" name="config_tether_bluetooth_regexs" />
+   <java-symbol type="array" name="config_tether_dhcp_range" />
+diff --git a/services/core/java/com/android/server/am/BroadcastController.java b/services/core/java/com/android/server/am/BroadcastController.java
+index ef95ad5e560f3..06bf613557a8e 100644
+--- a/services/core/java/com/android/server/am/BroadcastController.java
++++ b/services/core/java/com/android/server/am/BroadcastController.java
+@@ -122,6 +122,7 @@ import com.android.server.pm.SaferIntentUtils;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.snapshot.PackageDataSnapshot;
+ import com.android.server.sdksandbox.SdkSandboxManagerLocal;
++import com.android.server.startup.StartupPolicyInternal;
+ import com.android.server.utils.Slogf;
+ 
+ import dalvik.annotation.optimization.NeverCompile;
+@@ -2055,6 +2056,9 @@ class BroadcastController {
+         List<ResolveInfo> receivers = null;
+         HashSet<ComponentName> singleUserReceivers = null;
+         boolean scannedFirstReceivers = false;
++        final boolean isBootBroadcast = StartupPolicyInternal.isBootBroadcast(intent);
++        final StartupPolicyInternal startupPolicy = isBootBroadcast
++                ? LocalServices.getService(StartupPolicyInternal.class) : null;
+         for (int user : users) {
+             // Skip users that have Shell restrictions
+             if (callingUid == SHELL_UID
+@@ -2093,6 +2097,35 @@ class BroadcastController {
+                     }
+                 }
+             }
++
++            // Startup policy is enforced on the final receiver package, after aliases have
++            // been resolved. Filtering here prevents the system from starting a denied app.
++            if (startupPolicy != null && newReceivers != null) {
++                int blocked = 0;
++                for (int i = newReceivers.size() - 1; i >= 0; i--) {
++                    final ResolveInfo ri = newReceivers.get(i);
++                    final ActivityInfo ai = ri.activityInfo;
++                    if (ai == null || ai.packageName == null) {
++                        continue;
++                    }
++                    boolean allowed = true;
++                    try {
++                        allowed = startupPolicy.isBootAllowed(ai.packageName, user);
++                    } catch (RuntimeException e) {
++                        Slog.w(TAG_BROADCAST, "Startup policy query failed for "
++                                + ai.packageName + "; allowing receiver", e);
++                    }
++                    if (!allowed) {
++                        newReceivers.remove(i);
++                        blocked++;
++                    }
++                }
++                if (blocked > 0) {
++                    Slog.i(TAG_BROADCAST, "Startup policy blocked " + blocked
++                            + " boot receiver(s) of " + intent.getAction() + " for user " + user);
++                }
++            }
++
+             if (newReceivers != null && newReceivers.size() == 0) {
+                 newReceivers = null;
+             }
+diff --git a/services/core/java/com/android/server/startup/StartupPolicyInternal.java b/services/core/java/com/android/server/startup/StartupPolicyInternal.java
+new file mode 100644
+index 0000000000000..25f4af435786b
+--- /dev/null
++++ b/services/core/java/com/android/server/startup/StartupPolicyInternal.java
+@@ -0,0 +1,64 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.startup;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.annotation.UserIdInt;
++import android.content.Intent;
++
++/**
++ * Internal interface used by other system services to query the startup policy.
++ *
++ * @hide
++ */
++public abstract class StartupPolicyInternal {
++    private static final String ACTION_QUICKBOOT_POWERON =
++            "android.intent.action.QUICKBOOT_POWERON";
++    private static final String ACTION_HTC_QUICKBOOT_POWERON =
++            "com.htc.intent.action.QUICKBOOT_POWERON";
++
++    /**
++     * Returns whether the package is allowed to receive boot broadcasts for the given user.
++     *
++     * <p>Packages that are not managed by the startup policy always return {@code true}.
++     */
++    public abstract boolean isBootAllowed(@NonNull String packageName, @UserIdInt int userId);
++
++    /**
++     * Returns whether the intent is a boot broadcast that is subject to the startup policy.
++     */
++    public static boolean isBootBroadcast(@Nullable Intent intent) {
++        if (intent == null) {
++            return false;
++        }
++        final String action = intent.getAction();
++        if (action == null) {
++            return false;
++        }
++        switch (action) {
++            case Intent.ACTION_LOCKED_BOOT_COMPLETED:
++            case Intent.ACTION_BOOT_COMPLETED:
++            case Intent.ACTION_PRE_BOOT_COMPLETED:
++            case ACTION_QUICKBOOT_POWERON:
++            case ACTION_HTC_QUICKBOOT_POWERON:
++                return true;
++            default:
++                return false;
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/startup/StartupPolicyService.java b/services/core/java/com/android/server/startup/StartupPolicyService.java
+new file mode 100644
+index 0000000000000..7ce9206f49cdc
+--- /dev/null
++++ b/services/core/java/com/android/server/startup/StartupPolicyService.java
+@@ -0,0 +1,554 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.startup;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.annotation.UserIdInt;
++import android.app.role.RoleManager;
++import android.app.startup.IStartupPolicyManager;
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.PackageManagerInternal;
++import android.content.pm.PackageManagerInternal.PackageListObserver;
++import android.content.pm.UserInfo;
++import android.os.Binder;
++import android.os.Environment;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.Message;
++import android.os.Process;
++import android.os.SystemClock;
++import android.os.UserHandle;
++import android.text.TextUtils;
++import android.util.ArraySet;
++import android.util.AtomicFile;
++import android.util.Slog;
++import android.util.SparseArray;
++import android.util.Xml;
++import android.view.inputmethod.InputMethodInfo;
++
++import com.android.internal.annotations.GuardedBy;
++import com.android.modules.utils.TypedXmlPullParser;
++import com.android.modules.utils.TypedXmlSerializer;
++import com.android.server.LocalServices;
++import com.android.server.SystemService;
++import com.android.server.inputmethod.InputMethodManagerInternal;
++import com.android.server.pm.UserManagerInternal;
++import com.android.server.pm.UserManagerInternal.UserLifecycleListener;
++
++import org.xmlpull.v1.XmlPullParser;
++import org.xmlpull.v1.XmlPullParserException;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++
++/**
++ * System service that stores and enforces the per-user startup policy.
++ *
++ * <p>The policy is deny-by-default for third-party user applications. Only explicitly allowed
++ * packages are persisted in {@code /data/system/users/<userId>/startup_policy.xml}.
++ *
++ * @hide
++ */
++public final class StartupPolicyService extends SystemService {
++    private static final String TAG = "StartupPolicyService";
++
++    private static final String POLICY_FILE_NAME = "startup_policy.xml";
++    private static final String TAG_ROOT = "startup-policy";
++    private static final String TAG_ALLOWED = "allowed";
++    private static final String ATTR_VERSION = "version";
++    private static final String ATTR_PACKAGE = "package";
++
++    private static final int MSG_WRITE = 1;
++    private static final int MSG_REFRESH_CORE_APPS = 2;
++    private static final long CORE_APPS_CACHE_TTL_MS = 60_000;
++
++    private static final String[] CORE_ROLES = {
++            RoleManager.ROLE_HOME,
++            RoleManager.ROLE_DIALER,
++            RoleManager.ROLE_SMS,
++            RoleManager.ROLE_BROWSER,
++            RoleManager.ROLE_ASSISTANT,
++            RoleManager.ROLE_EMERGENCY,
++    };
++
++    private final Context mContext;
++    private final Object mLock = new Object();
++    private final ArraySet<String> mExcludedPackages = new ArraySet<>();
++
++    @GuardedBy("mLock")
++    private final SparseArray<ArraySet<String>> mAllowedPackages = new SparseArray<>();
++
++    @GuardedBy("mLock")
++    private final SparseArray<CoreApps> mCoreAppsCache = new SparseArray<>();
++
++    private PackageManagerInternal mPackageManagerInternal;
++    private UserManagerInternal mUserManagerInternal;
++    private HandlerThread mHandlerThread;
++    private Handler mHandler;
++
++    public StartupPolicyService(Context context) {
++        super(context);
++        mContext = context;
++        mExcludedPackages.addAll(Arrays.asList(context.getResources().getStringArray(
++                com.android.internal.R.array.config_startupPolicyExcludedPackages)));
++    }
++
++    @Override
++    public void onStart() {
++        mPackageManagerInternal = LocalServices.getService(PackageManagerInternal.class);
++        mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
++        if (mPackageManagerInternal == null || mUserManagerInternal == null) {
++            Slog.wtf(TAG, "Required package or user service is not available");
++            return;
++        }
++
++        mHandlerThread = new HandlerThread(TAG);
++        mHandlerThread.start();
++        mHandler = new Handler(mHandlerThread.getLooper(), this::handleMessage);
++
++        synchronized (mLock) {
++            for (int userId : mUserManagerInternal.getUserIds()) {
++                getOrLoadAllowedLocked(userId);
++            }
++        }
++
++        mPackageManagerInternal.getPackageList(new PackageListObserver() {
++            @Override
++            public void onPackageRemoved(@NonNull String packageName, int uid) {
++                removePackageFromAllUsers(packageName);
++            }
++        });
++
++        mUserManagerInternal.addUserLifecycleListener(new UserLifecycleListener() {
++            @Override
++            public void onUserRemoved(UserInfo user) {
++                synchronized (mLock) {
++                    mAllowedPackages.remove(user.id);
++                    mCoreAppsCache.remove(user.id);
++                    if (mHandler != null) {
++                        mHandler.removeMessages(MSG_WRITE, user.id);
++                    }
++                }
++            }
++        });
++
++        LocalServices.addService(StartupPolicyInternal.class, new StartupPolicyInternal() {
++            @Override
++            public boolean isBootAllowed(@NonNull String packageName, @UserIdInt int userId) {
++                return isBootAllowedInternal(packageName, userId);
++            }
++        });
++        publishBinderService(Context.STARTUP_POLICY_SERVICE, new BinderService());
++    }
++
++    @Override
++    public void onBootPhase(int phase) {
++        if (phase != PHASE_SYSTEM_SERVICES_READY || mHandler == null
++                || mUserManagerInternal == null) {
++            return;
++        }
++        // Warm the core application cache before boot broadcasts are resolved. This keeps the
++        // broadcast path from making binder calls to the role and input method services while the
++        // activity manager lock is held.
++        for (int userId : mUserManagerInternal.getUserIds()) {
++            // Only warm users that are already running. For a stopped user the role and input
++            // method state is not loaded yet, so caching it would wrongly classify the device's
++            // core applications as managed user applications.
++            if (!mUserManagerInternal.isUserRunning(userId)) {
++                continue;
++            }
++            mHandler.post(() -> preloadCoreApps(userId));
++        }
++    }
++
++    @Override
++    public void onUserStarting(@NonNull TargetUser user) {
++        final int userId = user.getUserIdentifier();
++        synchronized (mLock) {
++            getOrLoadAllowedLocked(userId);
++        }
++        if (mHandler != null) {
++            mHandler.post(() -> preloadCoreApps(userId));
++        }
++    }
++
++    private void preloadCoreApps(@UserIdInt int userId) {
++        if (mUserManagerInternal == null || !mUserManagerInternal.exists(userId)) {
++            return;
++        }
++        try {
++            refreshCoreApps(userId);
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "Failed to preload core apps for user " + userId, e);
++        }
++    }
++
++    private boolean handleMessage(Message msg) {
++        switch (msg.what) {
++            case MSG_WRITE:
++                try {
++                    writePolicy(msg.arg1);
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "Failed to persist startup policy for user " + msg.arg1, e);
++                }
++                return true;
++            case MSG_REFRESH_CORE_APPS:
++                try {
++                    refreshCoreApps(msg.arg1);
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "Failed to refresh core apps for user " + msg.arg1, e);
++                }
++                return true;
++            default:
++                return false;
++        }
++    }
++
++    private void enforceManageStartupPolicy() {
++        mContext.enforceCallingOrSelfPermission(
++                android.Manifest.permission.MANAGE_STARTUP_POLICY, TAG);
++    }
++
++    private void validateUser(@UserIdInt int userId) {
++        if (!mUserManagerInternal.exists(userId)) {
++            throw new IllegalArgumentException("User " + userId + " does not exist");
++        }
++    }
++
++    private static void validatePackageName(@Nullable String packageName) {
++        if (TextUtils.isEmpty(packageName)) {
++            throw new IllegalArgumentException("Package name must not be empty");
++        }
++    }
++
++    private boolean isBootAllowedInternal(@NonNull String packageName, @UserIdInt int userId) {
++        if (TextUtils.isEmpty(packageName) || !mUserManagerInternal.exists(userId)) {
++            return true;
++        }
++        if (!isManagedApp(packageName, userId)) {
++            return true;
++        }
++        synchronized (mLock) {
++            return getOrLoadAllowedLocked(userId).contains(packageName);
++        }
++    }
++
++    private boolean isManagedApp(@NonNull String packageName, @UserIdInt int userId) {
++        final int uid = mPackageManagerInternal.getPackageUid(packageName, 0, userId);
++        if (uid < 0 || !Process.isApplicationUid(uid)) {
++            return false;
++        }
++
++        final ApplicationInfo appInfo = mPackageManagerInternal.getApplicationInfo(
++                packageName, PackageManager.MATCH_DIRECT_BOOT_AUTO, Process.SYSTEM_UID, userId);
++        if (appInfo == null || appInfo.isSystemApp() || appInfo.isUpdatedSystemApp()
++                || appInfo.isInstantApp()) {
++            return false;
++        }
++
++        return !isDefaultCoreApp(packageName, userId);
++    }
++
++    private boolean isDefaultCoreApp(@NonNull String packageName, @UserIdInt int userId) {
++        if (mExcludedPackages.contains(packageName)) {
++            return true;
++        }
++        synchronized (mLock) {
++            final CoreApps cache = mCoreAppsCache.get(userId);
++            if (cache != null) {
++                if (SystemClock.elapsedRealtime() - cache.timestamp < CORE_APPS_CACHE_TTL_MS) {
++                    return cache.packages.contains(packageName);
++                }
++                // The value is stale. Keep serving it and refresh in the background: this method
++                // can run while the activity manager lock is held, so it must not block on the
++                // role or input method services.
++                scheduleCoreAppsRefreshLocked(userId);
++                return cache.packages.contains(packageName);
++            }
++        }
++        // Nothing cached yet, for example if the very first boot broadcast is resolved before the
++        // preload finished. Compute it now so the answer is correct.
++        return refreshCoreApps(userId).contains(packageName);
++    }
++
++    private void scheduleCoreAppsRefreshLocked(@UserIdInt int userId) {
++        if (mHandler == null) {
++            return;
++        }
++        mHandler.removeMessages(MSG_REFRESH_CORE_APPS, userId);
++        mHandler.obtainMessage(MSG_REFRESH_CORE_APPS, userId, 0, userId).sendToTarget();
++    }
++
++    private ArraySet<String> refreshCoreApps(@UserIdInt int userId) {
++        final ArraySet<String> coreApps = new ArraySet<>(mExcludedPackages);
++        boolean complete = true;
++        final long token = Binder.clearCallingIdentity();
++        try {
++            final RoleManager roleManager = mContext.getSystemService(RoleManager.class);
++            if (roleManager != null) {
++                final UserHandle user = UserHandle.of(userId);
++                for (String role : CORE_ROLES) {
++                    try {
++                        coreApps.addAll(roleManager.getRoleHoldersAsUser(role, user));
++                    } catch (RuntimeException e) {
++                        complete = false;
++                        Slog.w(TAG, "Failed to query role " + role + " for user " + userId, e);
++                    }
++                }
++            }
++
++            final InputMethodManagerInternal inputMethodManager =
++                    LocalServices.getService(InputMethodManagerInternal.class);
++            if (inputMethodManager != null) {
++                try {
++                    final List<InputMethodInfo> inputMethods =
++                            inputMethodManager.getEnabledInputMethodListAsUser(userId);
++                    for (int i = 0; i < inputMethods.size(); i++) {
++                        coreApps.add(inputMethods.get(i).getPackageName());
++                    }
++                } catch (RuntimeException e) {
++                    complete = false;
++                    Slog.w(TAG, "Failed to query input methods for user " + userId, e);
++                }
++            }
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++
++        if (complete) {
++            synchronized (mLock) {
++                mCoreAppsCache.put(userId,
++                        new CoreApps(coreApps, SystemClock.elapsedRealtime()));
++            }
++        }
++        return coreApps;
++    }
++
++    private void removePackageFromAllUsers(@NonNull String packageName) {
++        synchronized (mLock) {
++            for (int i = 0; i < mAllowedPackages.size(); i++) {
++                final ArraySet<String> allowed = mAllowedPackages.valueAt(i);
++                if (allowed.remove(packageName)) {
++                    scheduleWriteLocked(mAllowedPackages.keyAt(i));
++                }
++            }
++        }
++    }
++
++    @GuardedBy("mLock")
++    private ArraySet<String> getOrLoadAllowedLocked(@UserIdInt int userId) {
++        ArraySet<String> allowed = mAllowedPackages.get(userId);
++        if (allowed == null) {
++            allowed = readPolicyLocked(userId);
++            mAllowedPackages.put(userId, allowed);
++        }
++        return allowed;
++    }
++
++    @GuardedBy("mLock")
++    private ArraySet<String> readPolicyLocked(@UserIdInt int userId) {
++        final AtomicFile file = new AtomicFile(getPolicyFile(userId));
++        if (!file.getBaseFile().exists()) {
++            return new ArraySet<>();
++        }
++
++        final ArraySet<String> allowed = new ArraySet<>();
++        try (FileInputStream in = file.openRead()) {
++            final TypedXmlPullParser parser = Xml.resolvePullParser(in);
++            int type;
++            while ((type = parser.next()) != XmlPullParser.END_DOCUMENT) {
++                if (type == XmlPullParser.START_TAG && TAG_ALLOWED.equals(parser.getName())) {
++                    final String packageName = parser.getAttributeValue(null, ATTR_PACKAGE);
++                    if (!TextUtils.isEmpty(packageName)) {
++                        allowed.add(packageName);
++                    }
++                }
++            }
++        } catch (IOException | XmlPullParserException e) {
++            Slog.e(TAG, "Failed to read startup policy for user " + userId, e);
++            return new ArraySet<>();
++        }
++        return allowed;
++    }
++
++    private void writePolicy(@UserIdInt int userId) {
++        final ArraySet<String> allowed;
++        synchronized (mLock) {
++            final ArraySet<String> current = mAllowedPackages.get(userId);
++            if (current == null) {
++                return;
++            }
++            allowed = new ArraySet<>(current);
++        }
++
++        final File file = getPolicyFile(userId);
++        final File parent = file.getParentFile();
++        if (parent != null && !parent.exists() && !parent.mkdirs()) {
++            Slog.e(TAG, "Failed to create startup policy directory for user " + userId);
++            return;
++        }
++
++        final AtomicFile atomicFile = new AtomicFile(file);
++        FileOutputStream out = null;
++        try {
++            out = atomicFile.startWrite();
++            final TypedXmlSerializer serializer = Xml.resolveSerializer(out);
++            serializer.startDocument(null, true);
++            serializer.startTag(null, TAG_ROOT);
++            serializer.attributeInt(null, ATTR_VERSION, 1);
++            for (int i = 0; i < allowed.size(); i++) {
++                serializer.startTag(null, TAG_ALLOWED);
++                serializer.attribute(null, ATTR_PACKAGE, allowed.valueAt(i));
++                serializer.endTag(null, TAG_ALLOWED);
++            }
++            serializer.endTag(null, TAG_ROOT);
++            serializer.endDocument();
++            serializer.flush();
++            atomicFile.finishWrite(out);
++        } catch (IOException e) {
++            if (out != null) {
++                atomicFile.failWrite(out);
++            }
++            Slog.e(TAG, "Failed to write startup policy for user " + userId, e);
++        }
++    }
++
++    @GuardedBy("mLock")
++    private void scheduleWriteLocked(@UserIdInt int userId) {
++        if (mHandler == null) {
++            return;
++        }
++        mHandler.removeMessages(MSG_WRITE, userId);
++        mHandler.obtainMessage(MSG_WRITE, userId, 0, userId).sendToTarget();
++    }
++
++    private static File getPolicyFile(@UserIdInt int userId) {
++        return new File(Environment.getUserSystemDirectory(userId), POLICY_FILE_NAME);
++    }
++
++    private final class BinderService extends IStartupPolicyManager.Stub {
++        @Override
++        public boolean isBootAllowed(String packageName, int userId) {
++            enforceManageStartupPolicy();
++            validateUser(userId);
++            return isBootAllowedInternal(packageName, userId);
++        }
++
++        @Override
++        public void setBootAllowed(String packageName, boolean allowed, int userId) {
++            enforceManageStartupPolicy();
++            validateUser(userId);
++            validatePackageName(packageName);
++            if (allowed && !isManagedApp(packageName, userId)) {
++                throw new IllegalArgumentException(
++                        "Package " + packageName + " is not managed by the startup policy");
++            }
++
++            boolean changed = false;
++            synchronized (mLock) {
++                final ArraySet<String> packages = getOrLoadAllowedLocked(userId);
++                changed = allowed ? packages.add(packageName) : packages.remove(packageName);
++                if (changed) {
++                    scheduleWriteLocked(userId);
++                }
++            }
++            if (changed) {
++                Slog.i(TAG, (allowed ? "Allowed " : "Disallowed ") + packageName
++                        + " to receive boot broadcasts for user " + userId);
++            }
++        }
++
++        @Override
++        public void setBootAllowedBatch(List<String> packageNames, boolean allowed, int userId) {
++            enforceManageStartupPolicy();
++            validateUser(userId);
++            if (packageNames == null || packageNames.isEmpty()) {
++                return;
++            }
++
++            final List<String> eligiblePackages = new ArrayList<>(packageNames.size());
++            for (String packageName : packageNames) {
++                if (TextUtils.isEmpty(packageName)) {
++                    continue;
++                }
++                if (!allowed || isManagedApp(packageName, userId)) {
++                    eligiblePackages.add(packageName);
++                }
++            }
++
++            boolean changed = false;
++            synchronized (mLock) {
++                final ArraySet<String> packages = getOrLoadAllowedLocked(userId);
++                for (String packageName : eligiblePackages) {
++                    changed |= allowed
++                            ? packages.add(packageName)
++                            : packages.remove(packageName);
++                }
++                if (changed) {
++                    scheduleWriteLocked(userId);
++                }
++            }
++            if (changed) {
++                Slog.i(TAG, "Batch updated " + eligiblePackages.size()
++                        + " packages to allowed=" + allowed + " for user " + userId);
++            }
++        }
++
++        @Override
++        public void resetBootPolicyToDefault(int userId) {
++            enforceManageStartupPolicy();
++            validateUser(userId);
++            synchronized (mLock) {
++                final ArraySet<String> packages = getOrLoadAllowedLocked(userId);
++                if (packages.isEmpty()) {
++                    return;
++                }
++                packages.clear();
++                scheduleWriteLocked(userId);
++            }
++            Slog.i(TAG, "Reset startup policy for user " + userId);
++        }
++
++        @Override
++        public boolean isBootPolicySupported(String packageName, int userId) {
++            enforceManageStartupPolicy();
++            validateUser(userId);
++            if (TextUtils.isEmpty(packageName)) {
++                return false;
++            }
++            return isManagedApp(packageName, userId);
++        }
++    }
++
++    private static final class CoreApps {
++        final ArraySet<String> packages;
++        final long timestamp;
++
++        CoreApps(ArraySet<String> packages, long timestamp) {
++            this.packages = packages;
++            this.timestamp = timestamp;
++        }
++    }
++}
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 4bb406fc598d4..bf0a41ab2cc39 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -283,6 +283,7 @@ import com.android.server.smartspace.SmartspaceManagerService;
+ import com.android.server.soundtrigger.SoundTriggerService;
+ import com.android.server.soundtrigger_middleware.SoundTriggerMiddlewareService;
+ import com.android.server.speech.SpeechRecognitionManagerService;
++import com.android.server.startup.StartupPolicyService;
+ import com.android.server.stats.binder.BinderStatsConsumerService;
+ import com.android.server.stats.bootstrap.StatsBootstrapAtomService;
+ import com.android.server.stats.pull.StatsPullAtomService;
+@@ -1411,6 +1412,10 @@ public final class SystemServer implements Dumpable {
+                 .startService(UserManagerService.LifeCycle.class).getService();
+         t.traceEnd();
+ 
++        t.traceBegin("StartStartupPolicyService");
++        mSystemServiceManager.startService(StartupPolicyService.class);
++        t.traceEnd();
++
+         // Initialize attribute cache used to cache resources from packages.
+         t.traceBegin("InitAttributerCache");
+         AttributeCache.init(mSystemContext);

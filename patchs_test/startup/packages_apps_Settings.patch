@@ -1,0 +1,901 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index e45bc1b23bf..7c0b884bfcb 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -127,6 +127,7 @@
+     <uses-permission android:name="android.permission.READ_DREAM_STATE" />
+     <uses-permission android:name="android.permission.READ_DREAM_SUPPRESSION" />
+     <uses-permission android:name="android.permission.MANAGE_APP_HIBERNATION" />
++    <uses-permission android:name="android.permission.MANAGE_STARTUP_POLICY" />
+     <uses-permission android:name="android.permission.LAUNCH_MULTI_PANE_SETTINGS_DEEP_LINK" />
+     <uses-permission android:name="android.permission.ALLOW_PLACE_IN_MULTI_PANE_SETTINGS" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+@@ -1994,6 +1995,22 @@
+                        android:value="@string/menu_key_apps"/>
+         </activity-alias>
+ 
++        <activity
++            android:name="Settings$StartupPolicySettingsActivity"
++            android:exported="true"
++            android:label="@string/startup_policy_title">
++            <intent-filter android:priority="1">
++                <action android:name="com.android.settings.action.STARTUP_POLICY_SETTINGS" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++            <meta-data android:name="com.android.settings.FRAGMENT_CLASS"
++                android:value="com.android.settings.applications.startuppolicy.StartupPolicySettings" />
++            <meta-data android:name="com.android.settings.HIGHLIGHT_MENU_KEY"
++                android:value="@string/menu_key_apps"/>
++            <meta-data android:name="com.android.settings.PRIMARY_PROFILE_CONTROLLED"
++                android:value="true" />
++        </activity>
++
+         <activity android:name="Settings$UserAspectRatioAppListActivity"
+             android:exported="true"
+             android:label="@string/aspect_ratio_title">
+diff --git a/res/menu/startup_policy.xml b/res/menu/startup_policy.xml
+new file mode 100644
+index 00000000000..7deb9db0ed9
+--- /dev/null
++++ b/res/menu/startup_policy.xml
+@@ -0,0 +1,35 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The Android Open Source Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++<menu xmlns:android="http://schemas.android.com/apk/res/android">
++    <item
++        android:id="@+id/startup_policy_search"
++        android:title="@string/search_settings"
++        android:icon="@drawable/ic_find_in_page_24px"
++        android:showAsAction="always|collapseActionView"
++        android:actionViewClass="android.widget.SearchView" />
++
++    <item
++        android:id="@+id/startup_policy_allow_all"
++        android:title="@string/startup_policy_allow_all"
++        android:showAsAction="never" />
++
++    <item
++        android:id="@+id/startup_policy_reset"
++        android:title="@string/startup_policy_reset"
++        android:showAsAction="never" />
++</menu>
+diff --git a/res/values/ids_startup_policy.xml b/res/values/ids_startup_policy.xml
+new file mode 100644
+index 00000000000..780d750c629
+--- /dev/null
++++ b/res/values/ids_startup_policy.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The Android Open Source Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++<resources>
++    <item type="id" name="startup_policy_search" />
++    <item type="id" name="startup_policy_allow_all" />
++    <item type="id" name="startup_policy_reset" />
++    <item type="id" name="startup_policy_filter" />
++    <item type="id" name="startup_policy_filter_all" />
++    <item type="id" name="startup_policy_filter_allowed" />
++    <item type="id" name="startup_policy_filter_disallowed" />
++</resources>
+diff --git a/res/values/strings_startup_policy.xml b/res/values/strings_startup_policy.xml
+new file mode 100644
+index 00000000000..df7e4bb3283
+--- /dev/null
++++ b/res/values/strings_startup_policy.xml
+@@ -0,0 +1,40 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The Android Open Source Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++<resources>
++    <string name="startup_policy_title">Startup apps</string>
++    <string name="startup_policy_summary">Choose which apps may start automatically after boot</string>
++    <string name="startup_policy_keywords">boot, startup, autostart, launch on boot</string>
++
++    <string name="startup_policy_switch_title">Allow startup</string>
++    <string name="startup_policy_switch_summary">Allow this app to receive boot broadcasts and start automatically. Off by default.</string>
++
++    <string name="startup_policy_allow_all">Allow all</string>
++    <string name="startup_policy_reset">Disallow all (restore default)</string>
++    <string name="startup_policy_filter">Filter</string>
++    <string name="startup_policy_filter_all">All apps</string>
++    <string name="startup_policy_filter_allowed">Allowed</string>
++    <string name="startup_policy_filter_disallowed">Not allowed</string>
++
++    <string name="startup_policy_loading">Loading apps\u2026</string>
++    <string name="startup_policy_empty">No apps match the current filter</string>
++    <string name="startup_policy_search_hint">Search apps</string>
++
++    <string name="startup_policy_batch_allowed_done">Allowed %1$d apps to start after boot</string>
++    <string name="startup_policy_reset_done">Startup policy reset: all apps are disallowed by default</string>
++    <string name="startup_policy_operation_failed">Couldn\'t update the startup policy</string>
++</resources>
+diff --git a/res/xml/app_info_settings.xml b/res/xml/app_info_settings.xml
+index 78b9552e726..446b98c29c2 100644
+--- a/res/xml/app_info_settings.xml
++++ b/res/xml/app_info_settings.xml
+@@ -165,6 +165,12 @@
+         android:title="@string/advanced_apps"
+         settings:controller="com.android.settings.applications.appinfo.AdvancedAppInfoPreferenceCategoryController">
+ 
++        <SwitchPreferenceCompat
++            android:key="startup_policy"
++            android:title="@string/startup_policy_switch_title"
++            android:summary="@string/startup_policy_switch_summary"
++            settings:controller="com.android.settings.applications.appinfo.StartupPolicyPreferenceController" />
++
+         <Preference
+             android:key="system_alert_window"
+             android:title="@string/draw_overlay"
+diff --git a/res/xml/apps.xml b/res/xml/apps.xml
+index b6874973b22..54e50c16b85 100644
+--- a/res/xml/apps.xml
++++ b/res/xml/apps.xml
+@@ -109,6 +109,14 @@
+             android:value="com.android.settings.Settings$AppBatteryUsageActivity"/>
+     </Preference>
+ 
++    <Preference
++        android:key="startup_policy"
++        android:title="@string/startup_policy_title"
++        android:summary="@string/startup_policy_summary"
++        android:order="19"
++        android:fragment="com.android.settings.applications.startuppolicy.StartupPolicySettings"
++        settings:keywords="@string/startup_policy_keywords"/>
++
+     <Preference
+         android:key="special_access"
+         android:fragment="com.android.settings.applications.specialaccess.SpecialAccessSettings"
+diff --git a/res/xml/startup_policy_settings.xml b/res/xml/startup_policy_settings.xml
+new file mode 100644
+index 00000000000..dd6f57e53db
+--- /dev/null
++++ b/res/xml/startup_policy_settings.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The Android Open Source Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:key="startup_policy_screen"
++    android:title="@string/startup_policy_title">
++</PreferenceScreen>
+diff --git a/src/com/android/settings/Settings.java b/src/com/android/settings/Settings.java
+index 5562158557e..cac3b80c629 100644
+--- a/src/com/android/settings/Settings.java
++++ b/src/com/android/settings/Settings.java
+@@ -177,6 +177,7 @@ public class Settings extends SettingsActivity {
+     public static class ModuleLicensesActivity extends SettingsActivity { /* empty */ }
+     public static class ApplicationSettingsActivity extends SettingsActivity { /* empty */ }
+     public static class ManageApplicationsActivity extends SettingsActivity { /* empty */ }
++    public static class StartupPolicySettingsActivity extends SettingsActivity { /* empty */ }
+     public static class AppStorageSettingsActivity extends CatalystSettingsActivity {
+         public AppStorageSettingsActivity() {
+             super(AppInfoStorageScreen.KEY, AppStorageSettings.class);
+diff --git a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+index 33f4363ceeb..d1dba63d538 100644
+--- a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
++++ b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+@@ -228,9 +228,14 @@ public class AppInfoDashboardFragment extends DashboardFragment
+         longBackgroundTasks.setPackageName(packageName);
+         longBackgroundTasks.setParentFragment(this);
+ 
++        final StartupPolicyPreferenceController startupPolicy =
++                use(StartupPolicyPreferenceController.class);
++        startupPolicy.setPackageName(packageName);
++        startupPolicy.setParentFragment(this);
++
+         final AdvancedAppInfoPreferenceCategoryController advancedAppInfo =
+                 use(AdvancedAppInfoPreferenceCategoryController.class);
+-        advancedAppInfo.setChildren(Arrays.asList(writeSystemSettings, drawOverlay, pip,
++        advancedAppInfo.setChildren(Arrays.asList(startupPolicy, writeSystemSettings, drawOverlay, pip,
+                 externalSource, acrossProfiles, alarmsAndReminders, longBackgroundTasks));
+         advancedAppInfo.setAppEntry(mAppEntry);
+ 
+diff --git a/src/com/android/settings/applications/appinfo/StartupPolicyPreferenceController.java b/src/com/android/settings/applications/appinfo/StartupPolicyPreferenceController.java
+new file mode 100644
+index 00000000000..abb61b82de4
+--- /dev/null
++++ b/src/com/android/settings/applications/appinfo/StartupPolicyPreferenceController.java
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.applications.appinfo;
++
++import android.app.startup.StartupPolicyManager;
++import android.content.Context;
++import android.os.UserHandle;
++import android.text.TextUtils;
++import android.util.Log;
++import android.widget.Toast;
++
++import androidx.preference.Preference;
++import androidx.preference.TwoStatePreference;
++
++import com.android.settings.R;
++
++/**
++ * Controller for the "Allow startup" switch on the application details page.
++ */
++public class StartupPolicyPreferenceController extends AppInfoPreferenceControllerBase
++        implements Preference.OnPreferenceChangeListener {
++    private static final String TAG = "StartupPolicyPrefCtrl";
++
++    private final StartupPolicyManager mManager;
++    private String mPackageName;
++
++    public StartupPolicyPreferenceController(Context context, String preferenceKey) {
++        super(context, preferenceKey);
++        mManager = context.getSystemService(StartupPolicyManager.class);
++    }
++
++    public void setPackageName(String packageName) {
++        mPackageName = packageName;
++    }
++
++    private int getUserId() {
++        return mAppEntry != null && mAppEntry.info != null
++                ? UserHandle.getUserId(mAppEntry.info.uid) : mContext.getUserId();
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        if (mManager == null || TextUtils.isEmpty(mPackageName)) {
++            return CONDITIONALLY_UNAVAILABLE;
++        }
++        try {
++            return mManager.isBootPolicySupported(mPackageName, getUserId())
++                    ? AVAILABLE : CONDITIONALLY_UNAVAILABLE;
++        } catch (RuntimeException e) {
++            Log.e(TAG, "Failed to query startup policy support for " + mPackageName, e);
++            return CONDITIONALLY_UNAVAILABLE;
++        }
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        super.updateState(preference);
++        if (!(preference instanceof TwoStatePreference statePreference)) {
++            return;
++        }
++        if (mManager == null || TextUtils.isEmpty(mPackageName)) {
++            statePreference.setEnabled(false);
++            return;
++        }
++        try {
++            statePreference.setChecked(mManager.isBootAllowed(mPackageName, getUserId()));
++            statePreference.setEnabled(true);
++        } catch (RuntimeException e) {
++            Log.e(TAG, "Failed to read startup policy for " + mPackageName, e);
++            statePreference.setEnabled(false);
++        }
++    }
++
++    @Override
++    public boolean onPreferenceChange(Preference preference, Object newValue) {
++        if (mManager == null || TextUtils.isEmpty(mPackageName)) {
++            return false;
++        }
++        try {
++            mManager.setBootAllowed(mPackageName, (Boolean) newValue, getUserId());
++            return true;
++        } catch (RuntimeException e) {
++            Log.e(TAG, "Failed to update startup policy for " + mPackageName, e);
++            Toast.makeText(mContext, R.string.startup_policy_operation_failed,
++                    Toast.LENGTH_SHORT).show();
++            return false;
++        }
++    }
++}
+diff --git a/src/com/android/settings/applications/startuppolicy/StartupPolicySettings.java b/src/com/android/settings/applications/startuppolicy/StartupPolicySettings.java
+new file mode 100644
+index 00000000000..3731ebfc31c
+--- /dev/null
++++ b/src/com/android/settings/applications/startuppolicy/StartupPolicySettings.java
+@@ -0,0 +1,424 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.applications.startuppolicy;
++
++import android.app.settings.SettingsEnums;
++import android.app.startup.StartupPolicyManager;
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.text.TextUtils;
++import android.util.Log;
++import android.view.Menu;
++import android.view.MenuInflater;
++import android.view.MenuItem;
++import android.view.SubMenu;
++import android.widget.SearchView;
++import android.widget.Toast;
++
++import androidx.annotation.NonNull;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++import androidx.preference.SwitchPreferenceCompat;
++
++import com.android.settings.R;
++import com.android.settings.SettingsPreferenceFragment;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/**
++ * Global list for managing which user applications are allowed to start after boot.
++ */
++public class StartupPolicySettings extends SettingsPreferenceFragment {
++    private static final String TAG = "StartupPolicySettings";
++
++    private static final String KEY_LOADING = "startup_policy_loading";
++    private static final String KEY_EMPTY = "startup_policy_empty";
++
++    private static final int FILTER_ALL = 0;
++    private static final int FILTER_ALLOWED = 1;
++    private static final int FILTER_DISALLOWED = 2;
++
++    private static final int FILTER_GROUP = 100;
++
++    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
++    private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
++    private final List<AppPreference> mAppPreferences = new ArrayList<>();
++
++    private StartupPolicyManager mManager;
++    private PackageManager mPackageManager;
++    private int mUserId;
++    private boolean mLoaded;
++    private int mFilter = FILTER_ALL;
++    private String mQuery = "";
++
++    private Preference mEmptyPreference;
++
++    @Override
++    public void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        setHasOptionsMenu(true);
++        final Context context = getContext();
++        mUserId = context.getUserId();
++        mManager = context.getSystemService(StartupPolicyManager.class);
++        mPackageManager = context.getPackageManager();
++    }
++
++    @Override
++    public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++        super.onCreatePreferences(savedInstanceState, rootKey);
++        loadApps();
++    }
++
++    @Override
++    public int getPreferenceScreenResId() {
++        return R.xml.startup_policy_settings;
++    }
++
++    @Override
++    public int getMetricsCategory() {
++        return SettingsEnums.MANAGE_APPLICATIONS;
++    }
++
++    @Override
++    public void onCreateOptionsMenu(@NonNull Menu menu, @NonNull MenuInflater inflater) {
++        super.onCreateOptionsMenu(menu, inflater);
++        inflater.inflate(R.menu.startup_policy, menu);
++
++        final MenuItem searchItem = menu.findItem(R.id.startup_policy_search);
++        if (searchItem != null) {
++            final SearchView searchView = (SearchView) searchItem.getActionView();
++            if (searchView != null) {
++                searchView.setQueryHint(getString(R.string.startup_policy_search_hint));
++                searchView.setMaxWidth(Integer.MAX_VALUE);
++                searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
++                    @Override
++                    public boolean onQueryTextSubmit(String query) {
++                        return true;
++                    }
++
++                    @Override
++                    public boolean onQueryTextChange(String newText) {
++                        mQuery = newText == null ? "" : newText;
++                        applyFilter();
++                        return true;
++                    }
++                });
++            }
++        }
++
++        final SubMenu filterMenu = menu.addSubMenu(Menu.NONE, R.id.startup_policy_filter,
++                Menu.NONE, R.string.startup_policy_filter);
++        filterMenu.add(FILTER_GROUP, R.id.startup_policy_filter_all, Menu.NONE,
++                R.string.startup_policy_filter_all).setCheckable(true);
++        filterMenu.add(FILTER_GROUP, R.id.startup_policy_filter_allowed, Menu.NONE,
++                R.string.startup_policy_filter_allowed).setCheckable(true);
++        filterMenu.add(FILTER_GROUP, R.id.startup_policy_filter_disallowed, Menu.NONE,
++                R.string.startup_policy_filter_disallowed).setCheckable(true);
++        filterMenu.setGroupCheckable(FILTER_GROUP, true, true);
++    }
++
++    @Override
++    public void onPrepareOptionsMenu(@NonNull Menu menu) {
++        super.onPrepareOptionsMenu(menu);
++        final boolean hasApps = mLoaded && !mAppPreferences.isEmpty();
++        final MenuItem allowAll = menu.findItem(R.id.startup_policy_allow_all);
++        if (allowAll != null) {
++            allowAll.setVisible(hasApps);
++        }
++        final MenuItem reset = menu.findItem(R.id.startup_policy_reset);
++        if (reset != null) {
++            reset.setVisible(hasApps);
++        }
++        final MenuItem filter = menu.findItem(R.id.startup_policy_filter);
++        if (filter != null) {
++            filter.setVisible(mLoaded);
++            final SubMenu subMenu = filter.getSubMenu();
++            if (subMenu != null) {
++                final int checkedId = switch (mFilter) {
++                    case FILTER_ALLOWED -> R.id.startup_policy_filter_allowed;
++                    case FILTER_DISALLOWED -> R.id.startup_policy_filter_disallowed;
++                    default -> R.id.startup_policy_filter_all;
++                };
++                final MenuItem checkedItem = subMenu.findItem(checkedId);
++                if (checkedItem != null) {
++                    checkedItem.setChecked(true);
++                }
++            }
++        }
++    }
++
++    @Override
++    public boolean onOptionsItemSelected(MenuItem item) {
++        final int id = item.getItemId();
++        if (id == R.id.startup_policy_allow_all) {
++            allowAllApps();
++            return true;
++        }
++        if (id == R.id.startup_policy_reset) {
++            resetPolicy();
++            return true;
++        }
++        if (id == R.id.startup_policy_filter_all) {
++            mFilter = FILTER_ALL;
++            item.setChecked(true);
++            applyFilter();
++            return true;
++        }
++        if (id == R.id.startup_policy_filter_allowed) {
++            mFilter = FILTER_ALLOWED;
++            item.setChecked(true);
++            applyFilter();
++            return true;
++        }
++        if (id == R.id.startup_policy_filter_disallowed) {
++            mFilter = FILTER_DISALLOWED;
++            item.setChecked(true);
++            applyFilter();
++            return true;
++        }
++        return super.onOptionsItemSelected(item);
++    }
++
++    @Override
++    public void onDestroy() {
++        mMainHandler.removeCallbacksAndMessages(null);
++        mExecutor.shutdownNow();
++        super.onDestroy();
++    }
++
++    private void loadApps() {
++        final PreferenceScreen screen = getPreferenceScreen();
++        if (screen == null) {
++            return;
++        }
++        mLoaded = false;
++        mAppPreferences.clear();
++        screen.removeAll();
++
++        final Preference loading = new Preference(getContext());
++        loading.setKey(KEY_LOADING);
++        loading.setTitle(R.string.startup_policy_loading);
++        loading.setSelectable(false);
++        screen.addPreference(loading);
++
++        mEmptyPreference = new Preference(getContext());
++        mEmptyPreference.setKey(KEY_EMPTY);
++        mEmptyPreference.setTitle(R.string.startup_policy_empty);
++        mEmptyPreference.setSelectable(false);
++        mEmptyPreference.setVisible(false);
++        screen.addPreference(mEmptyPreference);
++
++        if (mManager == null) {
++            mLoaded = true;
++            loading.setVisible(false);
++            mEmptyPreference.setVisible(true);
++            getActivity().invalidateOptionsMenu();
++            return;
++        }
++
++        mExecutor.execute(() -> {
++            final List<AppRow> rows = loadAppRows();
++            mMainHandler.post(() -> {
++                if (!isAdded()) {
++                    return;
++                }
++                bindAppRows(rows);
++            });
++        });
++    }
++
++    private List<AppRow> loadAppRows() {
++        final List<AppRow> rows = new ArrayList<>();
++        final List<ApplicationInfo> apps;
++        try {
++            apps = mPackageManager.getInstalledApplicationsAsUser(0, mUserId);
++        } catch (RuntimeException e) {
++            Log.e(TAG, "Failed to load installed applications", e);
++            return rows;
++        }
++
++        for (ApplicationInfo appInfo : apps) {
++            final String packageName = appInfo.packageName;
++            if (TextUtils.isEmpty(packageName)) {
++                continue;
++            }
++            try {
++                if (!mManager.isBootPolicySupported(packageName, mUserId)) {
++                    continue;
++                }
++                final boolean allowed = mManager.isBootAllowed(packageName, mUserId);
++                CharSequence label = appInfo.loadLabel(mPackageManager);
++                if (TextUtils.isEmpty(label)) {
++                    label = packageName;
++                }
++                rows.add(new AppRow(packageName, label.toString(), allowed));
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Skipping package " + packageName, e);
++            }
++        }
++
++        rows.sort((first, second) -> first.label.compareToIgnoreCase(second.label));
++        return rows;
++    }
++
++    private void bindAppRows(List<AppRow> rows) {
++        final PreferenceScreen screen = getPreferenceScreen();
++        if (screen == null) {
++            return;
++        }
++        screen.removeAll();
++        mAppPreferences.clear();
++
++        for (AppRow row : rows) {
++            final SwitchPreferenceCompat preference = new SwitchPreferenceCompat(getContext());
++            preference.setKey("startup_policy_app_" + row.packageName);
++            preference.setTitle(row.label);
++            preference.setSummary(row.packageName);
++            preference.setChecked(row.allowed);
++            preference.setPersistent(false);
++
++            final AppPreference appPreference = new AppPreference(row, preference);
++            preference.setOnPreferenceChangeListener((pref, newValue) -> {
++                final boolean allowed = (Boolean) newValue;
++                try {
++                    mManager.setBootAllowed(row.packageName, allowed, mUserId);
++                    row.allowed = allowed;
++                    mMainHandler.post(this::applyFilter);
++                    return true;
++                } catch (RuntimeException e) {
++                    Log.e(TAG, "Failed to update startup policy for " + row.packageName, e);
++                    Toast.makeText(getContext(), R.string.startup_policy_operation_failed,
++                            Toast.LENGTH_SHORT).show();
++                    return false;
++                }
++            });
++
++            screen.addPreference(preference);
++            mAppPreferences.add(appPreference);
++        }
++
++        mEmptyPreference = new Preference(getContext());
++        mEmptyPreference.setKey(KEY_EMPTY);
++        mEmptyPreference.setTitle(R.string.startup_policy_empty);
++        mEmptyPreference.setSelectable(false);
++        mEmptyPreference.setVisible(false);
++        screen.addPreference(mEmptyPreference);
++
++        mLoaded = true;
++        applyFilter();
++        getActivity().invalidateOptionsMenu();
++    }
++
++    private void applyFilter() {
++        if (mEmptyPreference == null) {
++            return;
++        }
++        final String query = mQuery.trim().toLowerCase(Locale.getDefault());
++        int visibleCount = 0;
++        for (AppPreference appPreference : mAppPreferences) {
++            final boolean matchesQuery = query.isEmpty()
++                    || appPreference.row.label.toLowerCase(Locale.getDefault()).contains(query)
++                    || appPreference.row.packageName.toLowerCase(Locale.ROOT).contains(query);
++            final boolean matchesStatus = switch (mFilter) {
++                case FILTER_ALLOWED -> appPreference.preference.isChecked();
++                case FILTER_DISALLOWED -> !appPreference.preference.isChecked();
++                default -> true;
++            };
++            final boolean visible = matchesQuery && matchesStatus;
++            appPreference.preference.setVisible(visible);
++            if (visible) {
++                visibleCount++;
++            }
++        }
++        mEmptyPreference.setVisible(mLoaded && visibleCount == 0);
++    }
++
++    private void allowAllApps() {
++        if (mAppPreferences.isEmpty()) {
++            return;
++        }
++        final List<String> packageNames = new ArrayList<>(mAppPreferences.size());
++        for (AppPreference appPreference : mAppPreferences) {
++            packageNames.add(appPreference.row.packageName);
++        }
++        try {
++            mManager.setBootAllowedBatch(packageNames, true, mUserId);
++            for (AppPreference appPreference : mAppPreferences) {
++                appPreference.row.allowed = true;
++                appPreference.preference.setChecked(true);
++            }
++            applyFilter();
++            Toast.makeText(getContext(),
++                    getString(R.string.startup_policy_batch_allowed_done, packageNames.size()),
++                    Toast.LENGTH_SHORT).show();
++        } catch (RuntimeException e) {
++            Log.e(TAG, "Failed to allow all apps", e);
++            Toast.makeText(getContext(), R.string.startup_policy_operation_failed,
++                    Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    private void resetPolicy() {
++        if (mAppPreferences.isEmpty()) {
++            return;
++        }
++        try {
++            mManager.resetBootPolicyToDefault(mUserId);
++            for (AppPreference appPreference : mAppPreferences) {
++                appPreference.row.allowed = false;
++                appPreference.preference.setChecked(false);
++            }
++            applyFilter();
++            Toast.makeText(getContext(), R.string.startup_policy_reset_done,
++                    Toast.LENGTH_SHORT).show();
++        } catch (RuntimeException e) {
++            Log.e(TAG, "Failed to reset startup policy", e);
++            Toast.makeText(getContext(), R.string.startup_policy_operation_failed,
++                    Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    private static final class AppRow {
++        final String packageName;
++        final String label;
++        boolean allowed;
++
++        AppRow(String packageName, String label, boolean allowed) {
++            this.packageName = packageName;
++            this.label = label;
++            this.allowed = allowed;
++        }
++    }
++
++    private static final class AppPreference {
++        final AppRow row;
++        final SwitchPreferenceCompat preference;
++
++        AppPreference(AppRow row, SwitchPreferenceCompat preference) {
++            this.row = row;
++            this.preference = preference;
++        }
++    }
++}
+diff --git a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+index 10201f2907e..2ceadc49160 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+@@ -206,6 +206,7 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
+             if (android.companion.virtualdevice.flags.Flags.computerControlAccess()) {
+                 ComputerControlAutomationAppListProvider.InfoPageEntryItem(app)
+             }
++            StartupPolicySwitchPreference(app)
+             UserAspectRatioAppPreference(app)
+             DisplayOverOtherAppsAppListProvider.InfoPageEntryItem(app)
+             ModifySystemSettingsAppListProvider.InfoPageEntryItem(app)
+diff --git a/src/com/android/settings/spa/app/appinfo/StartupPolicySwitchPreference.kt b/src/com/android/settings/spa/app/appinfo/StartupPolicySwitchPreference.kt
+new file mode 100644
+index 00000000000..64850d62fe8
+--- /dev/null
++++ b/src/com/android/settings/spa/app/appinfo/StartupPolicySwitchPreference.kt
+@@ -0,0 +1,94 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.spa.app.appinfo
++
++import android.app.startup.StartupPolicyManager
++import android.content.Context
++import android.content.pm.ApplicationInfo
++import android.util.Log
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.remember
++import androidx.compose.ui.platform.LocalContext
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.android.settings.R
++import com.android.settingslib.spa.widget.preference.SwitchPreference
++import com.android.settingslib.spa.widget.preference.SwitchPreferenceModel
++import com.android.settingslib.spaprivileged.model.app.userId
++import kotlinx.coroutines.flow.MutableStateFlow
++
++private const val TAG = "StartupPolicySwitch"
++
++@Composable
++fun StartupPolicySwitchPreference(app: ApplicationInfo) {
++    val context = LocalContext.current
++    val presenter = remember(app) { StartupPolicyPresenter(context, app) }
++    val available = remember(presenter) { presenter.isAvailable() }
++    if (!available) return
++
++    val checked by presenter.checked.collectAsStateWithLifecycle()
++    SwitchPreference(
++        remember(presenter) {
++            object : SwitchPreferenceModel {
++                override val title = context.getString(R.string.startup_policy_switch_title)
++                override val summary = {
++                    context.getString(R.string.startup_policy_switch_summary)
++                }
++                override val checked = { checked }
++                override val onCheckedChange = presenter::onCheckedChange
++            }
++        }
++    )
++}
++
++private class StartupPolicyPresenter(
++    context: Context,
++    private val app: ApplicationInfo,
++) {
++    private val manager = context.getSystemService(StartupPolicyManager::class.java)
++    val checked = MutableStateFlow(readChecked())
++
++    fun isAvailable(): Boolean {
++        val manager = manager ?: return false
++        return try {
++            manager.isBootPolicySupported(app.packageName, app.userId)
++        } catch (e: RuntimeException) {
++            Log.e(TAG, "Failed to query startup policy support for ${app.packageName}", e)
++            false
++        }
++    }
++
++    fun onCheckedChange(newChecked: Boolean) {
++        val manager = manager ?: return
++        try {
++            manager.setBootAllowed(app.packageName, newChecked, app.userId)
++            checked.value = newChecked
++        } catch (e: RuntimeException) {
++            Log.e(TAG, "Failed to update startup policy for ${app.packageName}", e)
++        }
++    }
++
++    private fun readChecked(): Boolean {
++        val manager = manager ?: return false
++        return try {
++            manager.isBootAllowed(app.packageName, app.userId)
++        } catch (e: RuntimeException) {
++            Log.e(TAG, "Failed to read startup policy for ${app.packageName}", e)
++            false
++        }
++    }
++}
